@@ -2,17 +2,41 @@
 
 [![CI](https://github.com/sarakmacbook/mysql_vps/actions/workflows/ci.yml/badge.svg)](https://github.com/sarakmacbook/mysql_vps/actions/workflows/ci.yml)
 
-## One-command VPS install
+Launch MySQL, PostgreSQL, MariaDB, MongoDB, or Redis from one web panel. Dockbase runs each database as a persistent Docker container, generates strong credentials, and gives you a ready-to-copy connection URL.
 
-Install Dockbase on a fresh Ubuntu or Debian VPS with this command:
+## Quick start
+
+### Full panel: one-command VPS install (recommended)
+
+On a fresh **Ubuntu or Debian VPS**, copy and run this single command:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/sarakmacbook/mysql_vps/main/install.py | sudo python3 -
 ```
 
-The installer sets up Docker if needed, installs and starts the panel, then prints its URL. Open `http://YOUR_SERVER_IP:3000` and create your access key. To choose a different port, add `--port 8080` after the `-`.
+No Git clone, npm install, or separate Docker Compose setup is needed. The installer sets up Docker if necessary, builds and starts Dockbase, and prints the panel URL.
 
-A small web control panel for launching common database engines as persistent Docker containers. Select an engine, set the container/database/username/port/host, and deploy. The panel generates strong passwords and displays a ready-to-copy connection URL, for example:
+1. Open **`http://YOUR_SERVER_IP:3000`** on a trusted network.
+2. Create your panel access key in the first-run setup screen.
+3. Select a database, adjust its settings if needed, and click **Deploy**.
+
+To use another panel port, add `--port 8080` after the `-` and open `http://YOUR_SERVER_IP:8080` instead.
+
+> **Security:** Dockbase controls the host Docker daemon. Restrict panel and database ports with your firewall, and put the panel behind HTTPS before exposing it beyond a trusted network.
+
+### Hosted UI preview: one-click Render deploy
+
+To try the panel interface without setting up a VPS:
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fsarakmacbook%2Fmysql_vps)
+
+Click **Deploy to Render**, review the Blueprint, and approve it. Render generates a `PANEL_TOKEN`; after deployment, copy its value from the service's **Environment** page and use it to sign in at the service URL.
+
+> **Preview only:** Render and Railway do not expose a host Docker socket. A hosted preview can display the UI and engine catalog, but it cannot deploy or manage database containers. Use the VPS command above for a fully functional panel.
+
+## Connection URLs
+
+After a database is deployed, Dockbase displays a connection URL such as:
 
 ```text
 mysql://user:password@db-host:3306/p2p
@@ -134,11 +158,14 @@ Lifecycle and delete actions apply only to containers labeled `database-panel.ma
 
 Error codes: `400` invalid input · `401` invalid panel key · `404` unknown route or unmanaged container · `409` Docker name/port conflict · `413` request body too large · `429` rate limited (check `Retry-After`) · `502` Docker daemon or timeout error.
 
-## Railway and Render
+## Railway and Render configuration
 
-This repository includes a Railway Dockerfile configuration (`railway.json`) and a Render Blueprint (`render.yaml`). Both use `/api/health` as the service health check. To deploy the panel UI, import this repository into Railway or Render and provide a strong `PANEL_TOKEN` (Render generates one from the Blueprint; set one in Railway's service variables). Open the service URL and sign in with that key. The PostgreSQL engine is already listed in the database catalog.
+This repository includes a Railway Dockerfile configuration (`railway.json`) and a Render Blueprint (`render.yaml`). Both use `/api/health` as the service health check.
 
-**Important limitation:** Railway and Render web services do not provide the host Docker daemon/socket that this panel requires to launch database containers. The panel UI can run there, but its Deploy and installation-management actions will report that Docker is unavailable. These manifests are suitable for viewing the UI/catalog, not for operating the panel. For a fully functional panel, install it on a Docker-enabled VPS using the installer above.
+- **Render:** use the [one-click deploy button](#hosted-ui-preview-one-click-render-deploy) above. The Blueprint generates `PANEL_TOKEN` automatically.
+- **Railway:** create a project from this GitHub repository, add a strong `PANEL_TOKEN` to the service variables, and generate a public domain in **Settings → Networking**. Open that URL and sign in with the token.
+
+Both hosted options are **UI previews only**: without the host Docker socket, Deploy and installation-management actions report that Docker is unavailable. For a fully functional panel, use the [VPS installer](#full-panel-one-command-vps-install-recommended).
 
 If you want a managed PostgreSQL database on Railway or Render, create a PostgreSQL service using that platform's dashboard instead. That database is managed by the platform and is separate from this panel; this app does not provision or display a managed service's connection details. Keep database credentials private and use the platform's private/internal connection URL where possible.
 
