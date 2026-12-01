@@ -7,8 +7,17 @@ set -Eeuo pipefail
 
 REPO_TARBALL="https://codeload.github.com/sarakmacbook/mysql_vps/tar.gz/refs/heads/main"
 INSTALL_DIR="${DOCKBASE_INSTALL_DIR:-/opt/dockbase}"
-PANEL_PORT="${PANEL_PORT:-${PORT:-3000}}"
 MIN_DOCKER_VERSION="17.03"
+
+port_provided=0
+if [[ -n "${PANEL_PORT:-}" ]]; then
+  port_provided=1
+elif [[ -n "${PORT:-}" ]]; then
+  PANEL_PORT="$PORT"
+  port_provided=1
+else
+  PANEL_PORT=""
+fi
 
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
@@ -163,7 +172,81 @@ install_docker() {
 # --- Preflight ----------------------------------------------------------------
 ensure_tools
 
-[[ "$PANEL_PORT" =~ ^[0-9]+$ ]] && (( PANEL_PORT >= 1 && PANEL_PORT <= 65535 )) || fail 'PANEL_PORT must be a number between 1 and 65535.'
+is_valid_port() {
+  [[ "$1" =~ ^[0-9]+$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 ))
+}
+
+select_panel_port() {
+  local default_port="3000" existing_port="" input="" tty_fd=""
+  if [[ -f "$INSTALL_DIR/.env" ]]; then
+    existing_port="$(sed -n 's/^PANEL_PORT=//p' "$INSTALL_DIR/.env" 2>/dev/null | tail -n1 | tr -d '[:space:]')"
+    if is_valid_port "$existing_port"; then
+      default_port="$existing_port"
+    fi
+  fi
+
+  if (( port_provided )); then
+    is_valid_port "$PANEL_PORT" || fail 'PANEL_PORT must be a number between 1 and 65535.'
+    PANEL_PORT="$(( 10#$PANEL_PORT ))"
+    return 0
+  fi
+
+  if [[ -t 0 ]]; then
+    tty_fd="/dev/stdin"
+  elif [[ -r /dev/tty ]] && (: </dev/tty) 2>/dev/null; then
+    tty_fd="/dev/tty"
+  fi
+
+  if [[ -n "$tty_fd" ]]; then
+    while true; do
+      printf 'Select the port for Dockbase web panel [%s]: ' "$default_port" > /dev/tty 2>/dev/null || printf 'Select the port for Dockbase web panel [%s]: ' "$default_port"
+      if ! IFS= read -r input < "$tty_fd"; then
+        PANEL_PORT="$default_port"
+        break
+      fi
+      input="$(printf '%s' "$input" | tr -d '[:space:]')"
+      if [[ -z "$input" ]]; then
+        PANEL_PORT="$default_port"
+        break
+      fi
+      if is_valid_port "$input"; then
+        PANEL_PORT="$(( 10#$input ))"
+        break
+      fi
+      warn 'Please enter a valid port number between 1 and 65535.'
+    done
+  else
+    PANEL_PORT="$default_port"
+  fi
+}
+
+detect_public_ip() {
+  local ip="" service
+  for service in "https://api.ipify.org" "https://ifconfig.me/ip" "https://icanhazip.com"; do
+    ip="$(curl -fsSL --max-time 4 "$service" 2>/dev/null | tr -d '[:space:]' || true)"
+    if [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+      printf '%s\n' "$ip"
+      return 0
+    fi
+    if [[ "$ip" =~ ^[0-9a-fA-F:]+$ && "$ip" == *:* ]]; then
+      printf '[%s]\n' "$ip"
+      return 0
+    fi
+  done
+
+  if command -v hostname >/dev/null 2>&1; then
+    ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+    if [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+      printf '%s\n' "$ip"
+      return 0
+    fi
+  fi
+
+  printf 'YOUR_SERVER_IP_OR_DOMAIN\n'
+}
+
+select_panel_port
+info "Using panel port ${PANEL_PORT}."
 
 docker_installed_by_dockbase=0
 if ! command -v docker >/dev/null 2>&1; then
@@ -229,7 +312,11 @@ if [[ ! -f "$INSTALL_DIR/.env" ]]; then
   printf 'PANEL_PORT=%s\n' "$PANEL_PORT" > "$INSTALL_DIR/.env"
 else
   chmod 600 "$INSTALL_DIR/.env"
-  if ! grep -q '^PANEL_PORT=' "$INSTALL_DIR/.env"; then printf 'PANEL_PORT=%s\n' "$PANEL_PORT" >> "$INSTALL_DIR/.env"; fi
+  if grep -q '^PANEL_PORT=' "$INSTALL_DIR/.env"; then
+    sed -i -E "s/^PANEL_PORT=.*/PANEL_PORT=${PANEL_PORT}/" "$INSTALL_DIR/.env"
+  else
+    printf 'PANEL_PORT=%s\n' "$PANEL_PORT" >> "$INSTALL_DIR/.env"
+  fi
 fi
 chmod 600 "$INSTALL_DIR/.env"
 
@@ -262,7 +349,7 @@ if (( docker_installed_by_dockbase )); then
   printf 'Docker was installed by this installer. Use "uninstall.sh --purge-docker" to remove Docker as well.\n'
 fi
 
-public_ip="YOUR_SERVER_IP_OR_DOMAIN"
+public_ip="$(detect_public_ip)"
 printf '\nDockbase is ready: http://%s:%s\n' "$public_ip" "$PANEL_PORT"
 printf 'Open the panel URL and create your access key during first-time setup.\n'
 printf 'Keep your key private. The panel can control Docker on this server.\n'
